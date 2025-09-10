@@ -66,10 +66,7 @@ contract SimpleAMM is ReentrancyGuard {
 
 	function quote(uint256 amountIn, bool isEthToToken) public view returns (uint256) {
         //改为返回 0，让前端更友好？
-        if(amountIn == 0){
-            return 0;
-        }
-		require(amountIn > 0, "AMOUNT_IN_ZERO");
+        if(amountIn == 0)return 0;
         uint256 reserveIn = isEthToToken ? reserveEth : reserveToken;
         uint256 reserveOut = isEthToToken ? reserveToken : reserveEth;
         if(reserveIn == 0 || reserveOut == 0){
@@ -79,6 +76,51 @@ contract SimpleAMM is ReentrancyGuard {
         uint256 amountOut = amountIn * reserveOut / reserveIn;
         return amountOut;
 	}
+    //价格查询
+    function getPriceTokenPerEth() public view returns(uint256){
+        require(reserveEth>0,"no price");
+        return reserveToken*1e18/reserveEth;
+    }
+    
+    function getPriceEthPerToken() public view returns(uint256){
+        require(reserveToken>0,"no price");
+        return reserveEth*1e18/reserveToken;
+    }
+    //流动性查询
+    function getUserLiquidity(address user)public view returns(uint256){
+        return liquidityOf[user];
+    }
+    function getUserShare(address user)public view returns(uint256){
+        // 计算用户占比
+        return (liquidityOf[user] * 10000) / totalLiquidity; // 保留4位小数精度
+    }
+    function getUserAssets(address user)public view returns(uint256 revertEth,uint256 revertToken){
+        revertEth=(getUserShare(user)*reserveEth)/10000;
+        revertToken=(getUserShare(user)*reserveToken)/10000;
+    }
+    //手续费查询
+    function getFeeRate()public view returns(uint256){
+        return feeBps;
+    }
+    function calculateFee(uint256 amount)public view returns(uint256){
+        return amount*feeBps/10000;
+    }
+    function getAmountInWithFee(uint256 amountOut, bool isEthToToken) public view returns (uint256) {
+        uint256 reserveIn = isEthToToken ? reserveEth : reserveToken;
+        uint256 reserveOut = isEthToToken ? reserveToken : reserveEth;
+        require(reserveIn > 0 && reserveOut > 0, "NO_LIQ");
+        require(amountOut > 0, "AMOUNT_OUT_ZERO");
+        require(amountOut < reserveOut, "INSUFFICIENT_LIQUIDITY");
+        
+        // 恒定乘积公式：考虑手续费
+        // (reserveIn + amountIn * (1 - fee)) * (reserveOut - amountOut) = reserveIn * reserveOut
+        // amountIn = (reserveIn * amountOut * 10000) / ((reserveOut - amountOut) * (10000 - feeBps))
+        
+        uint256 numerator = reserveIn * amountOut * 10000;
+        uint256 denominator = (reserveOut - amountOut) * (10000 - feeBps);
+        
+        return (numerator / denominator) + 1; // +1 防止精度损失
+    }
 
 	function getAmountOut(uint256 amountIn, bool isEthToToken) public view returns (uint256) {
 		require(amountIn > 0, "AMOUNT_IN_ZERO");
@@ -136,6 +178,7 @@ contract SimpleAMM is ReentrancyGuard {
 		require(liquidityOf[msg.sender]>=liquidity,"not allowed");
         ethOut = liquidity * reserveEth / totalLiquidity;
         tokenOut = liquidity * reserveToken / totalLiquidity;
+        require(ethOut < reserveEth && tokenOut < reserveToken, "MIN_LIQ");
 
         reserveEth-=ethOut;
         reserveToken-=tokenOut;
@@ -162,6 +205,7 @@ contract SimpleAMM is ReentrancyGuard {
         require(reserveEth>0&&reserveToken>0,"NO_LIQ");
         //compute
         amountOut = getAmountOut(msg.value, true);
+        require(amountOut <= reserveToken, "INSUFFICIENT_ETH");
         require(amountOut>=minOut,"SLIPPAGE");
         //effects
         reserveEth+=msg.value;
@@ -183,6 +227,7 @@ contract SimpleAMM is ReentrancyGuard {
         require(amountIn > 0, "NO_TOKEN_IN");
         //compute
         amountOut = getAmountOut(amountIn, false);
+        require(amountOut <= reserveEth, "INSUFFICIENT_TOKEN");
         require(amountOut>=minOut,"SLIPPAGE");
         //effects
         reserveEth-=amountOut;
@@ -195,8 +240,4 @@ contract SimpleAMM is ReentrancyGuard {
 		return amountOut;
 	}
 
-	// 防止直接向合约发送 ETH
-	receive() external payable {
-		revert("DIRECT_ETH_NOT_ALLOWED");
-	}
 }
