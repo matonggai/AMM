@@ -178,7 +178,7 @@ contract SimpleAMM is ReentrancyGuard {
 		require(liquidityOf[msg.sender]>=liquidity,"not allowed");
         ethOut = liquidity * reserveEth / totalLiquidity;
         tokenOut = liquidity * reserveToken / totalLiquidity;
-        require(ethOut < reserveEth && tokenOut < reserveToken, "MIN_LIQ");
+        require(ethOut > 0 && tokenOut > 0, "MIN_LIQ");
 
         reserveEth-=ethOut;
         reserveToken-=tokenOut;
