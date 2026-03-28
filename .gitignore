@@ -1,5 +1,9 @@
 node_modules
+frontend/node_modules
 .env
+
+# Frontend build
+frontend/dist
 
 # Hardhat files
 /cache
